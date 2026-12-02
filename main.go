@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
+	"strings"
 )
 
 type Health struct {
@@ -13,11 +16,12 @@ type Health struct {
 
 type Event struct {
 	Type string `json:"type"`
-	Payload Payload `json:"payload"`
+	Payload json.RawMessage `json:"payload"`
 }
 
-type Payload struct {
-	OrderId int `json:"order_id"` 
+
+type OrderPayLoad struct {
+	OrderId string `json:"order_id"`
 	Amount int `json:"amount"`
 }
 
@@ -41,25 +45,70 @@ func main() {
 	})
 
 	http.HandleFunc("POST /events", func(w http.ResponseWriter, r *http.Request) {
-		var event Event
+		var event Event 
+
 		err := json.NewDecoder(r.Body).Decode(&event)
 
-
-		if event.Type != "order.created" {
-			http.Error(w, "Invalid event type !", http.StatusBadRequest)
-			return
-		}
-
-
 		if err != nil {
-			http.Error(w, "Invalid JSON", http.StatusBadRequest)
+			http.Error(w, "Invalid json", http.StatusBadRequest)
+			return
+		}
+		
+		eventTypeErr := assertEventType(event.Type)
+
+		if eventTypeErr != nil {
+			http.Error(w, eventTypeErr.Error(), http.StatusBadRequest)
 			return
 		}
 
-		fmt.Printf("Received Event: %+v\n", event)
+
+		payloadErr := assertPayload(event.Payload)
+
+
+		if payloadErr != nil {
+			http.Error(w, payloadErr.Error(), http.StatusBadRequest)
+			return
+		}
 
 		w.WriteHeader(202)
+
+		fmt.Fprintf(w, "Successfully created a order worker")
 	})
 	
 	log.Fatal(server.ListenAndServe())
+}
+
+
+func assertEventType(eventType string) error {
+	if eventType != "order.created" || strings.TrimSpace(eventType) == ""  {
+		return fmt.Errorf("Invalid event type")
+	}
+
+	return nil
+}
+
+
+
+func assertPayload(payload json.RawMessage) error {
+
+	var order OrderPayLoad
+
+	err := json.Unmarshal(payload, &order)
+
+
+	if err != nil {
+		return errors.New("Invalid payload.")
+	}	
+
+
+	if len(payload) == 0 {
+		return errors.New("payload is required")
+	}
+
+
+	if bytes.Equal(bytes.TrimSpace(payload), []byte("null")) {
+		return errors.New("payload cannot be null")
+	}	
+
+	return nil
 }
