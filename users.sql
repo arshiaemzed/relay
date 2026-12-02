@@ -1,0 +1,5 @@
+CREATE TABLE IF NOT EXISTS users(
+    id UUID NOT NULL, 
+    email TEXT NOT NULL UNIQUE,
+    password TEXT NOT NULL
+)
