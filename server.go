@@ -8,40 +8,47 @@ import (
 	"os"
 	"time"
 
-	"github.com/jackc/pgx/v5"
+	"github.com/arshiaemzed/relay/database"
+	"github.com/arshiaemzed/relay/handlers"
+	"github.com/joho/godotenv"
 )
-
+ 
 
 var MyServer http.Server = http.Server{
 	Addr: ":5000",
 }
 
 func main() {
+    err := godotenv.Load()
+
+    if err != nil {
+        log.Fatal("Error loading .env file")
+    }
 
 	ctx := context.Background()
 
-	ctxWithTimeout, cancel := context.WithTimeout(ctx, 2 * time.Second)
+	ctxWithTimeout, cancel := context.WithTimeout(ctx, 10 * time.Second)
 
 	defer cancel()
-	
-	conn, err := pgx.Connect(ctxWithTimeout, os.Getenv("DATABASE_URL"))
 
-	if err != nil {
+	dbPool, dbPoolErr := database.NewPool(ctxWithTimeout)
 
+	if dbPoolErr != nil {
 		if ctxWithTimeout.Err() == context.DeadlineExceeded {
 			log.Fatal("Database connection timed out")
 		}
 
-		log.Fatalf("Unable to connect to database: %v", err)
+		log.Fatalf("Unable to connect to database: %v", dbPoolErr)
 
 		os.Exit(1)
 	}
 
-	defer conn.Close(ctx)
+	defer dbPool.Close()
 
 	fmt.Println("Database connection established.")
 
-	RegisterRegisterEndpoint()
-	RegisterHealthEndpoint()
+	handlers.RegisterHealthEndpoint()
+	handlers.RegisterSignupEndpoint(dbPool)
+
 	log.Fatal(MyServer.ListenAndServe())
 }
