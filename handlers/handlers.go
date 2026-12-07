@@ -3,10 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"io"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -16,9 +13,18 @@ type Health struct {
 	Status string `json:"status"`
 }
 
-type User struct {
-	Email string `json:"email"`
-	Password string `json:"password"`
+type Payload struct{
+	Name string `json:"name"`
+}
+
+type Event struct {
+	Type string `json:"type"`
+	Payload json.RawMessage
+}
+
+type Endpoint struct {
+	Url string `json:"url"`
+	Event string `json:"event"`
 }
 
 func RegisterHealthEndpoint() {
@@ -30,83 +36,103 @@ func RegisterHealthEndpoint() {
 	})
 }
 
-func RegisterSignupEndpoint(pool *pgxpool.Pool) {
-	http.HandleFunc("POST /auth/signup", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		var user User
 
-		data, err := io.ReadAll(r.Body)
+func RegisterEventEndpoint(pool *pgxpool.Pool) {
+	http.HandleFunc("POST /events", func(w http.ResponseWriter, r *http.Request) {
+		var event Event
 
-		if err != nil {
-			http.Error(w, "Failed to read the request body.", http.StatusInternalServerError)
-			return
-		}
+		err := json.NewDecoder(r.Body).Decode(&event)
 
-		err = json.Unmarshal(data, &user)
-
-		if err != nil {
-			http.Error(w, "Invalid json", 400)
-			return
-		}
-
-		err = assertEmail(user.Email)
-
-		if err != nil {
-			http.Error(w, err.Error(), 400)
-			return
-		}
-
-		err = assertPassword(user.Password)
-
-		if err != nil {
-			http.Error(w, err.Error(), 400)
-			return
-		}
-
-		ctx, cancel := context.WithTimeout(r.Context(), 10 * time.Second)
+		dbCtx, cancel := context.WithTimeout(context.Background(), 10 * time.Second)
 
 		defer cancel()
 
-        _, err = pool.Exec(
-            ctx,
-            "INSERT INTO users (email, password_hash) VALUES ($1, $2)",
-            user.Email,
-            user.Password,
-        )
-
-
 		if err != nil {
-			http.Error(w, "Failed to create user.", 500)
+			cancel()
+			http.Error(w, "Invalid json.", 400)
 			return
 		}
 
-		w.WriteHeader(http.StatusCreated)
+		var data map[string]string 
 
-		json.NewEncoder(w).Encode(map[string]string{
-			"message": "user created successfully",
-		})
+		err = json.Unmarshal(event.Payload, &data)
+
+		if err != nil {
+			cancel()
+			http.Error(w, "Invalid payload.", 400)
+			return
+		}
+
+		sqlText := "insert into events (type, payload) values ($1, $2);"
+
+		_, dbErr := pool.Exec(dbCtx, sqlText, event.Type, event.Payload)
+
+		if dbErr != nil {
+			cancel()
+			http.Error(w, "Failed to create event.", 500)
+			return
+		}
+
+		w.WriteHeader(201)
+
+		json.NewEncoder(w).Encode(event)
 
 	})
 }
 
 
-func assertEmail(email string) error {
-	trimmedEmail := strings.TrimSpace(email)
+func RegisterUrlEndpoint(pool * pgxpool.Pool) {
+	http.HandleFunc("POST /endpoints", func(w http.ResponseWriter, r *http.Request) {
 
-	if trimmedEmail == "" {
-		return errors.New("Email is required.")
-	}	
+		var endpoint Endpoint
 
-	return nil
-}
+		dbCtx, cancel := context.WithTimeout(context.Background(), 10 * time.Second)
+
+		defer cancel()
+
+		err := json.NewDecoder(r.Body).Decode(&endpoint)
+
+		if err != nil {
+			cancel()
+			http.Error(w, err.Error(), 400)
+			return
+		}
+
+		tx, dbErr := pool.Begin(dbCtx)
+
+		if dbErr != nil {
+			cancel()
+			http.Error(w, "Failed to register new endpoint.", 500)
+			tx.Rollback(dbCtx)
+			return
+		}
+
+		var endpointId string
+		
+		q1Err := tx.QueryRow(dbCtx, `insert into endpoints (url, enabled) values($1, $2) returning id;`, endpoint.Url, true).Scan(&endpointId)
+		
+		if q1Err != nil {
+			cancel()
+			http.Error(w, "Failed to register new endpoint.", 500)
+			tx.Rollback(dbCtx)
+			return
+		}
+
+		_, q2Err := tx.Exec(dbCtx, `insert into endpoint_subscriptions (endpoint_id, event) values ($1, $2);`, endpointId, endpoint.Event)
 
 
-func assertPassword(password string) error {
-	trimmedPassword := strings.TrimSpace(password)
+		if q2Err != nil {
+			cancel()
+			http.Error(w, "Failed to register new endpoint.", 500)
+			tx.Rollback(dbCtx)
+			return
+		}
 
-	if trimmedPassword == "" {
-		return errors.New("Password is required.")
-	}
+		tx.Commit(dbCtx)
 
-	return nil
+		w.WriteHeader(201)
+
+		json.NewEncoder(w).Encode(endpoint)
+
+	})
 }

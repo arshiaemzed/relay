@@ -48,7 +48,8 @@ func main() {
 	fmt.Println("Database connection established.")
 
 	handlers.RegisterHealthEndpoint()
-	handlers.RegisterSignupEndpoint(dbPool)
+	handlers.RegisterEventEndpoint(dbPool)
+	handlers.RegisterUrlEndpoint(dbPool)
 
 	log.Fatal(MyServer.ListenAndServe())
 }
