@@ -86,7 +86,7 @@ func RegisterUrlEndpoint(pool * pgxpool.Pool) {
 
 		var endpoint Endpoint
 
-		dbCtx, cancel := context.WithTimeout(context.Background(), 10 * time.Second)
+		dbCtx, cancel := context.WithTimeout(r.Context(), 10 * time.Second)
 
 		defer cancel()
 
@@ -103,7 +103,6 @@ func RegisterUrlEndpoint(pool * pgxpool.Pool) {
 		if dbErr != nil {
 			cancel()
 			http.Error(w, "Failed to register new endpoint.", 500)
-			tx.Rollback(dbCtx)
 			return
 		}
 
@@ -112,9 +111,9 @@ func RegisterUrlEndpoint(pool * pgxpool.Pool) {
 		q1Err := tx.QueryRow(dbCtx, `insert into endpoints (url, enabled) values($1, $2) returning id;`, endpoint.Url, true).Scan(&endpointId)
 		
 		if q1Err != nil {
+			tx.Rollback(dbCtx)
 			cancel()
 			http.Error(w, "Failed to register new endpoint.", 500)
-			tx.Rollback(dbCtx)
 			return
 		}
 
@@ -122,13 +121,21 @@ func RegisterUrlEndpoint(pool * pgxpool.Pool) {
 
 
 		if q2Err != nil {
+			tx.Rollback(dbCtx)
 			cancel()
 			http.Error(w, "Failed to register new endpoint.", 500)
-			tx.Rollback(dbCtx)
 			return
 		}
 
-		tx.Commit(dbCtx)
+		commitErr := tx.Commit(dbCtx)
+
+		if commitErr != nil {
+			tx.Rollback(dbCtx)	
+			cancel()
+			http.Error(w, "Failed to register new endpoint.", 500)
+			return
+		}
+
 
 		w.WriteHeader(201)
 
