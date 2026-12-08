@@ -50,7 +50,7 @@ func RegisterHealthEndpoint() {
 
 func RegisterEventEndpoint(pool *pgxpool.Pool) {
 	http.HandleFunc("POST /events", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "applicaton/json")
+		w.Header().Set("Content-Type", "application/json")
 
 		var event Event
 
@@ -107,7 +107,7 @@ func RegisterEventEndpoint(pool *pgxpool.Pool) {
 
 func RegisterUrlEndpoint(pool * pgxpool.Pool) {
 	http.HandleFunc("POST /endpoints", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "applicaton/json")
+		w.Header().Set("Content-Type", "application/json")
 
 		var endpoint Endpoint
 
