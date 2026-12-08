@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"time"
 
@@ -39,7 +40,6 @@ func RegisterHealthEndpoint() {
 
 func RegisterEventEndpoint(pool *pgxpool.Pool) {
 	http.HandleFunc("POST /events", func(w http.ResponseWriter, r *http.Request) {
-
 		w.Header().Set("Content-Type", "applicaton/json")
 
 		var event Event
@@ -86,15 +86,25 @@ func RegisterEventEndpoint(pool *pgxpool.Pool) {
 
 func RegisterUrlEndpoint(pool * pgxpool.Pool) {
 	http.HandleFunc("POST /endpoints", func(w http.ResponseWriter, r *http.Request) {
-
 		w.Header().Set("Content-Type", "applicaton/json")
 
 		var endpoint Endpoint
 
-		err := json.NewDecoder(r.Body).Decode(&endpoint)
+		decoder := json.NewDecoder(r.Body)
+
+		err := decoder.Decode(&endpoint)
 
 		if err != nil {
 			http.Error(w, err.Error(), 400)
+			return
+		}
+
+		var extra any
+
+		err = decoder.Decode(&extra)
+
+		if err != io.EOF {
+			http.Error(w, "Invalid json.", 40)
 			return
 		}
 
@@ -104,9 +114,7 @@ func RegisterUrlEndpoint(pool * pgxpool.Pool) {
 
 		tx, dbErr := pool.Begin(dbCtx)
 
-
 		if dbErr != nil {
-			cancel()
 			http.Error(w, "Failed to register new endpoint.", 500)
 			return
 		}
@@ -117,7 +125,6 @@ func RegisterUrlEndpoint(pool * pgxpool.Pool) {
 		
 		if q1Err != nil {
 			tx.Rollback(dbCtx)
-			cancel()
 			http.Error(w, "Failed to register new endpoint.", 500)
 			return
 		}
@@ -127,7 +134,6 @@ func RegisterUrlEndpoint(pool * pgxpool.Pool) {
 
 		if q2Err != nil {
 			tx.Rollback(dbCtx)
-			cancel()
 			http.Error(w, "Failed to register new endpoint.", 500)
 			return
 		}
@@ -136,7 +142,6 @@ func RegisterUrlEndpoint(pool * pgxpool.Pool) {
 
 		if commitErr != nil {
 			tx.Rollback(dbCtx)	
-			cancel()
 			http.Error(w, "Failed to register new endpoint.", 500)
 			return
 		}
@@ -148,3 +153,8 @@ func RegisterUrlEndpoint(pool * pgxpool.Pool) {
 
 	})
 }
+
+
+
+
+
