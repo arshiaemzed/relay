@@ -168,6 +168,8 @@ func ValidateEndpointInput(endpoint *Endpoint) error {
 
 func ValidateEventInput(event *Event ) error {
 
+	var payload map[string]json.RawMessage
+
 	trimmedEventType := strings.TrimSpace(event.Type)
 
 	if trimmedEventType == "" || len(trimmedEventType) == 0 {
@@ -178,6 +180,13 @@ func ValidateEventInput(event *Event ) error {
 		return errors.New("Invalid event type length.")
 	}
 
+	if err := json.Unmarshal(event.Payload, &payload); err != nil {
+		return errors.New("payload must be a JSON object")
+	}
+
+	if payload == nil {
+		return errors.New("payload is required and cannot be null")
+	}
 
 	return nil
 }
