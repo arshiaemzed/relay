@@ -19,7 +19,7 @@ type Payload struct{
 
 type Event struct {
 	Type string `json:"type"`
-	Payload json.RawMessage
+	Payload json.RawMessage `json:"payload"`
 }
 
 type Endpoint struct {
@@ -39,6 +39,9 @@ func RegisterHealthEndpoint() {
 
 func RegisterEventEndpoint(pool *pgxpool.Pool) {
 	http.HandleFunc("POST /events", func(w http.ResponseWriter, r *http.Request) {
+
+		w.Header().Set("Content-Type", "applicaton/json")
+
 		var event Event
 
 		err := json.NewDecoder(r.Body).Decode(&event)
@@ -53,7 +56,7 @@ func RegisterEventEndpoint(pool *pgxpool.Pool) {
 			return
 		}
 
-		var data map[string]string 
+		var data map[string]any 
 
 		err = json.Unmarshal(event.Payload, &data)
 
@@ -84,21 +87,23 @@ func RegisterEventEndpoint(pool *pgxpool.Pool) {
 func RegisterUrlEndpoint(pool * pgxpool.Pool) {
 	http.HandleFunc("POST /endpoints", func(w http.ResponseWriter, r *http.Request) {
 
+		w.Header().Set("Content-Type", "applicaton/json")
+
 		var endpoint Endpoint
+
+		err := json.NewDecoder(r.Body).Decode(&endpoint)
+
+		if err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
 
 		dbCtx, cancel := context.WithTimeout(r.Context(), 10 * time.Second)
 
 		defer cancel()
 
-		err := json.NewDecoder(r.Body).Decode(&endpoint)
-
-		if err != nil {
-			cancel()
-			http.Error(w, err.Error(), 400)
-			return
-		}
-
 		tx, dbErr := pool.Begin(dbCtx)
+
 
 		if dbErr != nil {
 			cancel()
