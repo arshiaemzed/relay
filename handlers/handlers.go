@@ -3,8 +3,11 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -28,15 +31,24 @@ type Endpoint struct {
 	Event string `json:"event"`
 }
 
+
+var failedToEndoceErr error = errors.New("Failed to encode results.")
+
+
 func RegisterHealthEndpoint() {
 	http.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 
+		err := json.NewEncoder(w).Encode(Health{Status: "Ok"})
+		
+		if err != nil {
+			http.Error(w, failedToEndoceErr.Error(), 500)
+			return
+		}
+
 		w.WriteHeader(200)
-		json.NewEncoder(w).Encode(Health{Status: "Ok"})
 	})
 }
-
 
 func RegisterEventEndpoint(pool *pgxpool.Pool) {
 	http.HandleFunc("POST /events", func(w http.ResponseWriter, r *http.Request) {
@@ -44,17 +56,32 @@ func RegisterEventEndpoint(pool *pgxpool.Pool) {
 
 		var event Event
 
-		err := json.NewDecoder(r.Body).Decode(&event)
-
-		dbCtx, cancel := context.WithTimeout(context.Background(), 10 * time.Second)
-
-		defer cancel()
+		body, err := io.ReadAll(r.Body)
 
 		if err != nil {
-			cancel()
+			http.Error(w, "Failed to read request body.", 500)
+			return 
+		}
+
+		err = json.Unmarshal(body, &event)
+
+		if err != nil {
 			http.Error(w, "Invalid json.", 400)
 			return
 		}
+
+		err = ValidateEventInput(&event)
+
+		if err != nil {
+			http.Error(w, err.Error(), 400)
+			return
+		}
+
+		dbCtx, cancel := context.WithTimeout(r.Context(), 10 * time.Second)
+
+		defer cancel()
+
+		CreateEventDB(pool, dbCtx, &event)
 
 		var data map[string]any 
 
@@ -66,20 +93,14 @@ func RegisterEventEndpoint(pool *pgxpool.Pool) {
 			return
 		}
 
-		sqlText := "insert into events (type, payload) values ($1, $2);"
+		err = json.NewEncoder(w).Encode(event)
 
-		_, dbErr := pool.Exec(dbCtx, sqlText, event.Type, event.Payload)
-
-		if dbErr != nil {
-			cancel()
-			http.Error(w, "Failed to create event.", 500)
+		if err != nil {
+			http.Error(w, failedToEndoceErr.Error(), 500)
 			return
 		}
 
 		w.WriteHeader(201)
-
-		json.NewEncoder(w).Encode(event)
-
 	})
 }
 
@@ -90,21 +111,24 @@ func RegisterUrlEndpoint(pool * pgxpool.Pool) {
 
 		var endpoint Endpoint
 
-		decoder := json.NewDecoder(r.Body)
-
-		err := decoder.Decode(&endpoint)
+		body, err := io.ReadAll(r.Body)
 
 		if err != nil {
-			http.Error(w, err.Error(), 400)
+			http.Error(w, "Failed to read the requet body.", 500)
 			return
 		}
 
-		var extra any
+		err = json.Unmarshal(body, &endpoint)
 
-		err = decoder.Decode(&extra)
+		if err != nil {
+			http.Error(w, "Invalid json.", 400)
+			return 
+		}
 
-		if err != io.EOF {
-			http.Error(w, "Invalid json.", 40)
+		err = ValidateEndpointInput(&endpoint)
+
+		if err != nil {
+			http.Error(w, err.Error(), 400)
 			return
 		}
 
@@ -112,49 +136,96 @@ func RegisterUrlEndpoint(pool * pgxpool.Pool) {
 
 		defer cancel()
 
-		tx, dbErr := pool.Begin(dbCtx)
+		err = CreateEndpointDB(pool, dbCtx, &endpoint)
 
-		if dbErr != nil {
-			http.Error(w, "Failed to register new endpoint.", 500)
+		if err != nil {
+			http.Error(w, err.Error(), 500)
 			return
 		}
 
-		var endpointId string
-		
-		q1Err := tx.QueryRow(dbCtx, `insert into endpoints (url, enabled) values($1, $2) returning id;`, endpoint.Url, true).Scan(&endpointId)
-		
-		if q1Err != nil {
-			tx.Rollback(dbCtx)
-			http.Error(w, "Failed to register new endpoint.", 500)
+		err = json.NewEncoder(w).Encode(endpoint)
+
+		if err != nil {
+			http.Error(w, failedToEndoceErr.Error(), 500)
 			return
 		}
-
-		_, q2Err := tx.Exec(dbCtx, `insert into endpoint_subscriptions (endpoint_id, event) values ($1, $2);`, endpointId, endpoint.Event)
-
-
-		if q2Err != nil {
-			tx.Rollback(dbCtx)
-			http.Error(w, "Failed to register new endpoint.", 500)
-			return
-		}
-
-		commitErr := tx.Commit(dbCtx)
-
-		if commitErr != nil {
-			tx.Rollback(dbCtx)	
-			http.Error(w, "Failed to register new endpoint.", 500)
-			return
-		}
-
 
 		w.WriteHeader(201)
-
-		json.NewEncoder(w).Encode(endpoint)
 
 	})
 }
 
+func ValidateEndpointInput(endpoint *Endpoint) error {
+	if _, err := url.ParseRequestURI(endpoint.Url); err != nil {
+		return errors.New("Invalid url.")
+	} 
+
+	trimmedEvent := strings.TrimSpace(endpoint.Event)
+
+	if trimmedEvent == "" || len(trimmedEvent) == 0 {
+		return errors.New("Invalid event.")
+	}
+
+	return nil
+}
+
+func ValidateEventInput(event *Event ) error {
+
+	trimmedEventType := strings.TrimSpace(event.Type)
+
+	if trimmedEventType == "" || len(trimmedEventType) == 0 {
+		return errors.New("Invalid event type.")
+	}
+
+	if len(trimmedEventType) > 100 {
+		return errors.New("Invalid event type length.")
+	}
+
+	return nil
+}
+
+func CreateEndpointDB(pool *pgxpool.Pool, dbCtx context.Context, endpoint *Endpoint) error {
+	tx, dbErr := pool.Begin(dbCtx)
+
+	if dbErr != nil {
+		return errors.New("Failed to register new endpoint.")
+	}
+
+	var endpointId string
+		
+	q1Err := tx.QueryRow(dbCtx, `insert into endpoints (url, enabled) values($1, $2) returning id;`, endpoint.Url, true).Scan(&endpointId)
+		
+	if q1Err != nil {
+		tx.Rollback(dbCtx)
+		return errors.New("Failed to register new endpoint.")
+	}
+
+	_, q2Err := tx.Exec(dbCtx, `insert into endpoint_subscriptions (endpoint_id, event) values ($1, $2);`, endpointId, endpoint.Event)
 
 
+	if q2Err != nil {
+		tx.Rollback(dbCtx)
+		return errors.New("Failed to register new endpoint.")
+	}
 
+	commitErr := tx.Commit(dbCtx)
 
+	if commitErr != nil {
+		tx.Rollback(dbCtx)	
+		return errors.New("Failed to register new endpoint.")
+	}
+
+	return nil
+}
+
+func CreateEventDB(pool *pgxpool.Pool, dbCtx context.Context, event *Event) error {
+	sqlText := "insert into events (type, payload) values ($1, $2);"
+
+	_, dbErr := pool.Exec(dbCtx, sqlText, event.Type, event.Payload)
+
+	if dbErr != nil {
+		return errors.New("Failed to create event.")
+	}
+
+	return nil
+}
