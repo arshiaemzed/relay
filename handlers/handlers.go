@@ -35,6 +35,9 @@ type Endpoint struct {
 var failedToEndoceErr error = errors.New("Failed to encode results.")
 
 
+const maxBytes = 1 << 20
+
+
 func RegisterHealthEndpoint() {
 	http.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -52,11 +55,20 @@ func RegisterEventEndpoint(pool *pgxpool.Pool) {
 	http.HandleFunc("POST /events", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 
+		r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
+
 		var event Event
 
 		body, err := io.ReadAll(r.Body)
 
 		if err != nil {
+			var maxBytesErr *http.MaxBytesError
+
+			if errors.As(err, &maxBytesErr) {
+				http.Error(w, "Request body too large.", 400)
+				return
+			}
+
 			http.Error(w, "Failed to read request body.", 500)
 			return 
 		}
@@ -102,9 +114,18 @@ func RegisterUrlEndpoint(pool * pgxpool.Pool) {
 
 		var endpoint Endpoint
 
+		r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
+
 		body, err := io.ReadAll(r.Body)
 
 		if err != nil {
+			var maxBytesErr *http.MaxBytesError
+
+			if errors.As(err, &maxBytesErr) {
+				http.Error(w, "Reqest body too large.", 400)
+				return
+			}
+
 			http.Error(w, "Failed to read the requet body.", 500)
 			return
 		}
