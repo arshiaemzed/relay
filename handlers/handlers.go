@@ -81,7 +81,12 @@ func RegisterEventEndpoint(pool *pgxpool.Pool) {
 
 		defer cancel()
 
-		CreateEventDB(pool, dbCtx, &event)
+		err = CreateEventDB(pool, dbCtx, &event)
+
+		if err != nil {
+			http.Error(w, err.Error(), 500)
+			return
+		}
 
 		var data map[string]any 
 
