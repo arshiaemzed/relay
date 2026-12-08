@@ -75,15 +75,6 @@ func RegisterEventEndpoint(pool *pgxpool.Pool) {
 			return
 		}
 
-		var data map[string]any 
-
-		err = json.Unmarshal(event.Payload, &data)
-
-		if err != nil {
-			http.Error(w, "Invalid payload.", 400)
-			return
-		}
-
 		dbCtx, cancel := context.WithTimeout(r.Context(), 10 * time.Second)
 
 		defer cancel()
@@ -194,6 +185,8 @@ func ValidateEventInput(event *Event ) error {
 func CreateEndpointDB(pool *pgxpool.Pool, dbCtx context.Context, endpoint *Endpoint) error {
 	tx, dbErr := pool.Begin(dbCtx)
 
+	defer tx.Rollback(dbCtx)
+
 	if dbErr != nil {
 		return errors.New("Failed to register new endpoint.")
 	}
@@ -201,7 +194,8 @@ func CreateEndpointDB(pool *pgxpool.Pool, dbCtx context.Context, endpoint *Endpo
 	var endpointId string
 		
 	q1Err := tx.QueryRow(dbCtx, `insert into endpoints (url, enabled) values($1, $2) returning id;`, endpoint.Url, true).Scan(&endpointId)
-		
+
+
 	if q1Err != nil {
 		tx.Rollback(dbCtx)
 		return errors.New("Failed to register new endpoint.")
