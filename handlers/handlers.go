@@ -75,6 +75,15 @@ func RegisterEventEndpoint(pool *pgxpool.Pool) {
 			return
 		}
 
+		var data map[string]any 
+
+		err = json.Unmarshal(event.Payload, &data)
+
+		if err != nil {
+			http.Error(w, "Invalid payload.", 400)
+			return
+		}
+
 		dbCtx, cancel := context.WithTimeout(r.Context(), 10 * time.Second)
 
 		defer cancel()
@@ -83,16 +92,6 @@ func RegisterEventEndpoint(pool *pgxpool.Pool) {
 
 		if err != nil {
 			http.Error(w, err.Error(), 500)
-			return
-		}
-
-		var data map[string]any 
-
-		err = json.Unmarshal(event.Payload, &data)
-
-		if err != nil {
-			cancel()
-			http.Error(w, "Invalid payload.", 400)
 			return
 		}
 
