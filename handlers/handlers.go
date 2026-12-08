@@ -45,8 +45,6 @@ func RegisterHealthEndpoint() {
 			http.Error(w, failedToEndoceErr.Error(), 500)
 			return
 		}
-
-		w.WriteHeader(200)
 	})
 }
 
@@ -104,8 +102,6 @@ func RegisterEventEndpoint(pool *pgxpool.Pool) {
 			http.Error(w, failedToEndoceErr.Error(), 500)
 			return
 		}
-
-		w.WriteHeader(201)
 	})
 }
 
@@ -154,9 +150,6 @@ func RegisterUrlEndpoint(pool * pgxpool.Pool) {
 			http.Error(w, failedToEndoceErr.Error(), 500)
 			return
 		}
-
-		w.WriteHeader(201)
-
 	})
 }
 
@@ -185,6 +178,7 @@ func ValidateEventInput(event *Event ) error {
 	if len(trimmedEventType) > 100 {
 		return errors.New("Invalid event type length.")
 	}
+
 
 	return nil
 }
