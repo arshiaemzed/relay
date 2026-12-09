@@ -206,11 +206,11 @@ func ValidateEventInput(event *Event ) error {
 func CreateEndpointDB(pool *pgxpool.Pool, dbCtx context.Context, endpoint *Endpoint) error {
 	tx, dbErr := pool.Begin(dbCtx)
 
-	defer tx.Rollback(dbCtx)
-
 	if dbErr != nil {
 		return errors.New("Failed to register new endpoint.")
 	}
+
+	defer tx.Rollback(dbCtx)
 
 	var endpointId string
 		
