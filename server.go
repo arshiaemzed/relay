@@ -10,24 +10,24 @@ import (
 
 	"github.com/arshiaemzed/relay/database"
 	"github.com/arshiaemzed/relay/handlers"
+	"github.com/arshiaemzed/relay/workers"
 	"github.com/joho/godotenv"
 )
- 
 
 var MyServer http.Server = http.Server{
 	Addr: ":5000",
 }
 
 func main() {
-    err := godotenv.Load()
+	err := godotenv.Load()
 
-    if err != nil {
-        log.Fatal("Error loading .env file")
-    }
+	if err != nil {
+		log.Fatal("Error loading .env file")
+	}
 
 	ctx := context.Background()
 
-	ctxWithTimeout, cancel := context.WithTimeout(ctx, 10 * time.Second)
+	ctxWithTimeout, cancel := context.WithTimeout(ctx, 10*time.Second)
 
 	defer cancel()
 
@@ -51,5 +51,6 @@ func main() {
 	handlers.RegisterEventEndpoint(dbPool)
 	handlers.RegisterUrlEndpoint(dbPool)
 
+	go workers.CheckForDeliveries(dbPool)
 	log.Fatal(MyServer.ListenAndServe())
 }
